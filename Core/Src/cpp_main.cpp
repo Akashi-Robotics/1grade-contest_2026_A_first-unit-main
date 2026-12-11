@@ -15,6 +15,7 @@
 #include "BNO.hpp"
 #include "i2c.h"
 #include "math.h"
+#include "Servo.hpp"
 
 constexpr double R = 0.54;
 constexpr double r = 0.053;
@@ -56,8 +57,13 @@ int cpp_main()
         Motor (&htim2, TIM_CHANNEL_3, &htim2, TIM_CHANNEL_4, POSITIVE, POSITIVE)  //Motor3
     };
 
+    Motor hand(&htim3, TIM_CHANNEL_1, &htim3, TIM_CHANNEL_2, POSITIVE, POSITIVE);
+
+    Servo servo(&htim15, TIM_CHANNEL_1, POSITIVE);
+    bool servo_state = false;
+
     Encoder_SINGLE_Interrupt encoder[4] = {
-        Encoder_SINGLE_Interrupt (GPIOB, GPIO_PIN_9, GPIOA, GPIO_PIN_7, 512, POSITIVE),  //Encoder0
+        Encoder_SINGLE_Interrupt (GPIOB, GPIO_PIN_9, GPIOA, GPIO_PIN_7, 512, NEGATIVE),  //Encoder0
         Encoder_SINGLE_Interrupt (GPIOB, GPIO_PIN_13, GPIOC, GPIO_PIN_5, 512, POSITIVE), //Encoder1
         Encoder_SINGLE_Interrupt (GPIOA, GPIO_PIN_4, GPIOB, GPIO_PIN_0, 256, POSITIVE), //Encoder2
         Encoder_SINGLE_Interrupt (GPIOB, GPIO_PIN_2, GPIOB, GPIO_PIN_1, 512, POSITIVE) //Encoder3
@@ -89,7 +95,7 @@ int cpp_main()
     HAL_FDCAN_Start(&hfdcan2);
     HAL_FDCAN_ActivateNotification(&hfdcan2, FDCAN_IT_RX_FIFO0_NEW_MESSAGE, 0);
     CAN_ns::set_all_pass_filter(&hfdcan2);
-    ACS_Wireless_920MHz::ACS_Device ctler(&hfdcan2, 3);
+    ACS_Wireless_920MHz::ACS_Device ctler(&hfdcan2, 1);
 
     while (true)
     {
@@ -130,6 +136,32 @@ int cpp_main()
             target[2 * i + 1] = (-(Vx / 128.0f) * sin(M_PI * (146.3f / 180.0f) + M_PI * i + yaw) + (Vy / 128.0f) * cos(M_PI * (146.3f / 180.0f) + M_PI * i + yaw) + R * (Omega / 255.0f)) / r;
             pid[2 * i + 1].Input(target[2 * i + 1], value[2 * i + 1]);
             motor[2 * i + 1].set_value(static_cast<int32_t>(pid[2 * i + 1].Output() * resolution[2 * i + 1]));
+        }
+
+        if(ctler.get_Triangle())
+        {
+            hand.set_value(Motor_Calc::from_duty_to_CounterPeriod(0.2f, hand.get_resolution()));
+        }
+        else if(ctler.get_Cross())
+        {
+            hand.set_value(Motor_Calc::from_duty_to_CounterPeriod(-0.2f, hand.get_resolution()));
+        }else
+        {
+            hand.set_value(Motor_Calc::from_duty_to_CounterPeriod(0.0f, hand.get_resolution()));
+        }
+
+        if(ctler.get_Circle(RISE_ONLY))
+        {
+            if(!servo_state)
+            {
+                servo.set_value(1500);
+                servo_state = true;
+            }
+            else
+            {
+                servo.set_value(2500);
+                servo_state = false;
+            }
         }
 
         elapsed_time = timer.read();
